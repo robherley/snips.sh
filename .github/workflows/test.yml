@@ -19,8 +19,7 @@ jobs:
         go-version-file: go.mod
     - uses: jdx/mise-action@v4
       with:
-        install_args: go just go:gotest.tools/gotestsum
-        cache_key_prefix: mise-test
+        cache: true
     - run: just vendor-onnxruntime
     - run: just test "${{ runner.temp }}/go-test.json"
     - uses: robherley/go-test-action@v1
