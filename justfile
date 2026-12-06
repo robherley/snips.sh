@@ -8,6 +8,7 @@ output := env("OUTPUT", root / "bin/snips.sh")
 extldflags := if os() == "macos" { "-Wl,-rpath," + onnx_lib + " -Wl,-no_warn_duplicate_libraries" } else { "-Wl,-rpath," + onnx_lib }
 
 onnx_version := "1.23.2"
+onnx_sha256 := "25fe172f7fcdf34f2b5b02c8b997f6b88abc282956849d4af4335af23d0c4e4a"
 
 export CGO_ENABLED := "1"
 export CGO_CFLAGS := "-I" + onnx_dir / "include"
@@ -82,46 +83,29 @@ vendor-onnxruntime:
     arch_name="${TARGETARCH:-$(uname -m)}"
 
     case "$os_name" in
-      darwin|Darwin) os=osx ;;
-      linux|Linux) os=linux ;;
+      darwin|Darwin) os=osx; extension=dylib ;;
+      linux|Linux) os=linux; extension=so ;;
       *) echo "Unsupported OS: $os_name" >&2; exit 1 ;;
     esac
 
     case "$arch_name" in
-      amd64|x86_64)
-        [[ "$os" == osx ]] && arch=x86_64 || arch=x64
-        ;;
-      arm64|aarch64)
-        [[ "$os" == osx ]] && arch=arm64 || arch=aarch64
-        ;;
+      amd64|x86_64) arch=x64 ;;
+      arm64|aarch64) arch=arm64 ;;
       *) echo "Unsupported architecture: $arch_name" >&2; exit 1 ;;
     esac
 
+    # The official Microsoft NuGet package includes headers and native libraries
+    # for every supported platform. Verify the pinned package before extracting.
     vendor_dir="${VENDOR_DIR:-{{ root }}/third_party}"
-    platform="$os-$arch"
-    filename="onnxruntime-$platform-{{ onnx_version }}.tgz"
-    archive="$vendor_dir/$filename"
-    release_url="https://github.com/microsoft/onnxruntime/releases/download/v{{ onnx_version }}/$filename"
-    release_api="https://api.github.com/repos/microsoft/onnxruntime/releases/tags/v{{ onnx_version }}"
-
-    echo "Fetching checksum for $filename..."
-    expected_checksum="$(
-      curl -fsSL "$release_api" |
-        jq -r --arg filename "$filename" \
-          '.assets[] | select(.name == $filename) | .digest' |
-        sed 's/^sha256://'
-    )"
-
-    if [[ -z "$expected_checksum" || "$expected_checksum" == null ]]; then
-      echo "Failed to fetch checksum for $filename" >&2
-      exit 1
-    fi
-
     mkdir -p "$vendor_dir"
-    trap 'rm -f "$archive"' EXIT
+    temp_dir="$(mktemp -d "$vendor_dir/.onnxruntime.XXXXXX")"
+    trap 'rm -rf "$temp_dir"' EXIT
+    archive="$temp_dir/onnxruntime.nupkg"
+    platform="$os-$arch"
+    package_url="https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/{{ onnx_version }}/microsoft.ml.onnxruntime.{{ onnx_version }}.nupkg"
 
     echo "Downloading ONNX Runtime {{ onnx_version }} for $platform..."
-    curl -fSL "$release_url" -o "$archive"
+    curl -fSL --retry 3 "$package_url" -o "$archive"
 
     if command -v sha256sum >/dev/null; then
       actual_checksum="$(sha256sum "$archive" | awk '{print $1}')"
@@ -129,17 +113,28 @@ vendor-onnxruntime:
       actual_checksum="$(shasum -a 256 "$archive" | awk '{print $1}')"
     fi
 
-    if [[ "$actual_checksum" != "$expected_checksum" ]]; then
+    if [[ "$actual_checksum" != "{{ onnx_sha256 }}" ]]; then
       echo "Checksum verification failed" >&2
-      echo "Expected: $expected_checksum" >&2
+      echo "Expected: {{ onnx_sha256 }}" >&2
       echo "Actual:   $actual_checksum" >&2
       exit 1
     fi
 
-    extracted_dir="$vendor_dir/onnxruntime-$platform-{{ onnx_version }}"
-    install_dir="$vendor_dir/onnxruntime"
+    extracted_dir="$temp_dir/onnxruntime"
+    mkdir -p "$extracted_dir/include" "$extracted_dir/lib"
+    unzip -qj "$archive" 'build/native/include/*.h' -d "$extracted_dir/include"
+    unzip -qj "$archive" "runtimes/$platform/native/*.$extension" -d "$extracted_dir/lib"
+    unzip -qj "$archive" LICENSE ThirdPartyNotices.txt -d "$extracted_dir"
 
-    tar -xzf "$archive" -C "$vendor_dir"
+    # The package contains unversioned filenames but the linker records a
+    # versioned SONAME (Linux) or install name (macOS).
+    if [[ "$os" == linux ]]; then
+      ln -s libonnxruntime.so "$extracted_dir/lib/libonnxruntime.so.1"
+    else
+      ln -s libonnxruntime.dylib "$extracted_dir/lib/libonnxruntime.{{ onnx_version }}.dylib"
+    fi
+
+    install_dir="$vendor_dir/onnxruntime"
     rm -rf "$install_dir"
     mv "$extracted_dir" "$install_dir"
 
