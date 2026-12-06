@@ -74,6 +74,7 @@
   background-color: var(--color-surface-2);
   margin: unset;
   padding: 0.2em 0.4em;
+  border-radius: var(--border-radius-sm);
   font-size: 85%;
 }
 
@@ -81,12 +82,14 @@
   background-color: var(--color-surface-1);
   margin: 0.5rem 0;
   padding: 1rem;
+  border-radius: var(--border-radius);
   overflow-x: auto;
 }
 
 .markdown pre code {
   background: unset;
   padding: unset;
+  border-radius: unset;
 }
 
 .markdown hr {
