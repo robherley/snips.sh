@@ -10,7 +10,7 @@ RUN go mod download && go mod verify
 COPY . .
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    jq just \
+    just unzip \
     gcc-aarch64-linux-gnu \
     && rm -rf /var/lib/apt/lists/*
 
