@@ -26,7 +26,7 @@ Once mise is activated, use the development commands normally, such as `just tes
 mise exec -- just test
 ```
 
-After installing the toolchain, download the ONNX runtime required by local builds:
+After installing the toolchain, ensure `curl` and `unzip` are available, then download the ONNX runtime required by local builds:
 
 ```bash
 just vendor-onnxruntime
