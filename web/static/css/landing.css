@@ -23,20 +23,8 @@
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
   gap: 3rem;
-  align-items: start;
+  align-items: center;
   padding: 3rem 0 2rem;
-}
-
-.hero-pitch::before {
-  content: "";
-  display: block;
-  height: 1rem;
-  margin-bottom: 1.5rem;
-  background-image: repeating-linear-gradient(
-    -45deg,
-    var(--color-border) 0 2px,
-    transparent 2px 8px
-  );
 }
 
 .hero-title {
@@ -61,6 +49,8 @@
   display: flex;
   align-items: stretch;
   border: var(--border);
+  border-radius: var(--border-radius);
+  overflow: hidden;
   background-color: var(--color-surface-1);
   font-family: var(--font-mono);
   margin-bottom: 1.25rem;
@@ -124,8 +114,9 @@
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.6rem 0.85rem;
+  padding: 0.6rem 1rem;
   border: var(--border);
+  border-radius: 999px;
   background-color: var(--color-surface-1);
   color: var(--color-gray);
   font-family: var(--font-mono);
@@ -143,6 +134,8 @@
 
 .terminal {
   border: var(--border);
+  border-radius: var(--border-radius);
+  overflow: hidden;
   background-color: var(--color-surface-1);
 }
 
@@ -150,7 +143,7 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.6rem 0.85rem;
+  padding: 0.5rem 0.85rem;
   border-bottom: var(--border);
 }
 
@@ -160,6 +153,7 @@
   border-radius: 50%;
   background-color: var(--color-surface-2);
   border: 1px solid var(--color-border);
+  flex-shrink: 0;
 }
 
 .terminal-screen {
@@ -235,7 +229,10 @@
 
 .terminal-tabs {
   display: flex;
-  border-bottom: var(--border);
+  flex: 1;
+  min-width: 0;
+  gap: 0.25rem;
+  margin-left: 0.5rem;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -247,8 +244,8 @@
   color: var(--color-gray);
   background: none;
   border: 0;
-  border-right: var(--border);
-  padding: 0.5rem 0.85rem;
+  border-radius: var(--border-radius-sm);
+  padding: 0.3rem 0.7rem;
   cursor: pointer;
   transition:
     color 0.15s ease,
@@ -278,13 +275,14 @@
 .feature-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  border-top: var(--border);
-  border-left: var(--border);
+  gap: 1px;
+  border: var(--border);
+  border-radius: var(--border-radius);
+  overflow: hidden;
+  background-color: var(--color-border);
 }
 
 .feature {
-  border-right: var(--border);
-  border-bottom: var(--border);
   background-color: var(--color-surface-1);
   padding: 1.25rem;
 }
@@ -325,6 +323,8 @@
   display: flex;
   align-items: stretch;
   border: var(--border);
+  border-radius: var(--border-radius);
+  overflow: hidden;
   background-color: var(--color-surface-1);
   font-family: var(--font-mono);
   font-size: 0.875rem;
