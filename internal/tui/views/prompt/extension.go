@@ -87,6 +87,7 @@ func (d *extensionDialog) submit(e env) tea.Cmd {
 	e.file.Type = item.name
 
 	if err := e.db.Files.Update(e.ctx, e.file); err != nil {
+		e.file.Type = old
 		return SetPromptErrorCmd(err)
 	}
 
