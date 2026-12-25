@@ -1,12 +1,11 @@
 package ssh
 
 import (
+	"fmt"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"charm.land/ssh"
 	"github.com/robherley/snips.sh/internal/logger"
-	"github.com/robherley/snips.sh/internal/tui/styles"
 )
 
 type UserSession struct {
@@ -49,25 +48,24 @@ func (sesh *UserSession) RequestedFileName() string {
 	return name
 }
 
+// Error logs err, renders a human-readable error to stdout and exits with a non-zero status.
 func (sesh *UserSession) Error(err error, title string, f string, v ...interface{}) {
+	sesh.Fail(&humanPrinter{out: sesh}, err, title, f, v...)
+}
+
+// Fail logs err, prints it with p and exits with a non-zero status.
+func (sesh *UserSession) Fail(p Printer, err error, title string, f string, v ...interface{}) {
 	log := logger.From(sesh.Context())
 	log.Error(title, "err", err)
 
-	noti := Notification{
-		Color: styles.Colors.Red,
-		WithStyle: func(s *lipgloss.Style) {
-			s.MarginTop(1)
-		},
-	}
-
-	noti.Titlef("%s ⛔", title)
-	noti.Messagef(f, v...)
-
+	message := fmt.Sprintf(f, v...)
 	if sesh.RequestID() != "" {
-		noti.Message += "\nRequest ID: " + sesh.RequestID()
+		message += "\nRequest ID: " + sesh.RequestID()
 	}
 
-	noti.Render(sesh)
+	if perr := p.Error(title, message); perr != nil {
+		log.Warn("unable to print error", "err", perr)
+	}
 	_ = sesh.Exit(1)
 }
 
