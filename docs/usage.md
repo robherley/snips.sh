@@ -14,6 +14,7 @@ snips.sh is an SSH-driven snippet manager. All interactions happen through your 
   - [Deleting](#deleting)
   - [Signed URLs](#signed-urls)
     - [Duration format](#duration-format)
+  - [Scripting](#scripting)
   - [Interactive TUI](#interactive-tui)
   - [Web access](#web-access)
 
@@ -35,6 +36,8 @@ snips.sh is an SSH-driven snippet manager. All interactions happen through your 
 | Delete | `ssh f:<id>@snips.sh -- rm` |
 | Force delete | `ssh f:<id>@snips.sh -- rm -f` |
 | Sign | `ssh f:<id>@snips.sh -- sign -ttl 1h` |
+| Upload (JSON output) | `echo "content" \| ssh snips.sh -- -output json` |
+| Sign (YAML output) | `ssh f:<id>@snips.sh -- sign -ttl 1h -output yaml` |
 | Interactive TUI | `ssh snips.sh` |
 
 ## Authentication
@@ -187,6 +190,36 @@ Durations support these units, and can be combined:
 | `w`  | weeks   |
 
 Examples: `30s`, `2h30m`, `1w2d`, `7d`
+
+## Scripting
+
+Uploads, content updates and `sign` accept `-output` to choose how the result is printed:
+
+| Value | Output |
+|-------|--------|
+| `human` | Styled, colored output for reading in a terminal (default) |
+| `json` | A single JSON object, with no colors or escape codes |
+| `yaml` | A single YAML document, with no colors or escape codes |
+
+```bash
+echo "hello" | ssh snips.sh -- -output json
+```
+
+```json
+{"id":"abc123","size":6,"private":false,"type":"plaintext","created_at":"2026-12-25T12:00:00Z","updated_at":"2026-12-25T12:00:00Z","url":"https://snips.sh/f/abc123","ssh":"ssh f:abc123@snips.sh","expires_at":null}
+```
+
+The file fields match the [REST API](/internal/web/openapi.yaml)'s `File` schema. On top of those:
+
+- `url` is the file's URL: the public one, or the signed one for `-private -ttl` uploads and `sign`. It is `null` for private files uploaded without `-ttl`.
+- `ssh` is the command that downloads the file.
+- `expires_at` is when the signed URL stops working, or `null` when there is no signed URL.
+
+With `json` or `yaml`, errors are printed as plain text on stderr, stdout stays empty, and the exit status is non-zero. An empty upload is an error too. This makes the URL easy to capture:
+
+```bash
+url=$(git diff | ssh snips.sh -- -ext diff -output json | jq -r .url) && echo "review: $url"
+```
 
 ## Interactive TUI
 

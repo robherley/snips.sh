@@ -5,6 +5,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/robherley/snips.sh/internal/timeutil"
@@ -23,6 +25,7 @@ type UploadFlags struct {
 	Extension string
 	TTL       time.Duration
 	Name      string
+	Output    string
 }
 
 func (uf *UploadFlags) Parse(out io.Writer, args []string) error {
@@ -34,6 +37,7 @@ func (uf *UploadFlags) Parse(out io.Writer, args []string) error {
 	uf.StringVar(&uf.Extension, "ext", "", "set the file extension (optional)")
 	addDurationFlag(uf.FlagSet, &uf.TTL, "ttl", 0, "lifetime of the signed url (optional)")
 	uf.StringVar(&uf.Name, "name", "", "human-readable name for the file, must be unique per user (optional)")
+	addOutputFlag(uf.FlagSet, &uf.Output)
 
 	if err := uf.FlagSet.Parse(args); err != nil {
 		return err
@@ -98,8 +102,9 @@ func (rf *RenameFlags) Parse(out io.Writer, args []string) error {
 type SignFlags struct {
 	*flag.FlagSet
 
-	TTL  time.Duration
-	Burn bool
+	TTL    time.Duration
+	Burn   bool
+	Output string
 }
 
 func (sf *SignFlags) Parse(out io.Writer, args []string) error {
@@ -108,6 +113,7 @@ func (sf *SignFlags) Parse(out io.Writer, args []string) error {
 
 	addDurationFlag(sf.FlagSet, &sf.TTL, "ttl", 0, "lifetime of the signed url")
 	sf.BoolVar(&sf.Burn, "burn", false, "delete the file after the first successful signed read")
+	addOutputFlag(sf.FlagSet, &sf.Output)
 
 	if err := sf.FlagSet.Parse(args); err != nil {
 		return err
@@ -139,6 +145,7 @@ type UpdateFileContentFlags struct {
 	*flag.FlagSet
 
 	Extension string
+	Output    string
 }
 
 func (uf *UpdateFileContentFlags) Parse(out io.Writer, args []string) error {
@@ -146,8 +153,22 @@ func (uf *UpdateFileContentFlags) Parse(out io.Writer, args []string) error {
 	uf.SetOutput(out)
 
 	uf.StringVar(&uf.Extension, "ext", "", "hint the file extension (optional)")
+	addOutputFlag(uf.FlagSet, &uf.Output)
 
 	return uf.FlagSet.Parse(args)
+}
+
+// addOutputFlag adds the -output flag, which picks the format a command prints its result in.
+func addOutputFlag(fs *flag.FlagSet, p *string) {
+	*p = OutputHuman
+	usage := fmt.Sprintf("output format, one of: %s (optional)", strings.Join(OutputFormats, ", "))
+	fs.Func("output", usage, func(s string) error {
+		if !slices.Contains(OutputFormats, s) {
+			return ErrFlagParse
+		}
+		*p = s
+		return nil
+	})
 }
 
 // durationFlagValue is a wrapper around time.Duration that implements the flag.Value interface using a custom parser.

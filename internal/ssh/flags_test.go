@@ -1,6 +1,7 @@
 package ssh_test
 
 import (
+	"cmp"
 	"io"
 	"testing"
 	"time"
@@ -97,6 +98,22 @@ func TestUploadFlags(t *testing.T) {
 				Name: "deploy-notes",
 			},
 		},
+		{
+			name: "output json",
+			args: []string{"-output", "json"},
+			want: ssh.UploadFlags{
+				Output: ssh.OutputJSON,
+			},
+		},
+		{
+			name: "output yaml with private and ttl",
+			args: []string{"-private", "-ttl", "1h", "-output", "yaml"},
+			want: ssh.UploadFlags{
+				Private: true,
+				TTL:     time.Hour,
+				Output:  ssh.OutputYAML,
+			},
+		},
 	}
 
 	for _, tc := range testcases {
@@ -112,6 +129,7 @@ func TestUploadFlags(t *testing.T) {
 				assert.Equal(t, tc.want.Burn, got.Burn)
 				assert.Equal(t, tc.want.TTL, got.TTL)
 				assert.Equal(t, tc.want.Name, got.Name)
+				assert.Equal(t, cmp.Or(tc.want.Output, ssh.OutputHuman), got.Output)
 			}
 		})
 	}
@@ -188,6 +206,14 @@ func TestSignFlags(t *testing.T) {
 			args: []string{"-burn"},
 			err:  ssh.ErrFlagRequired,
 		},
+		{
+			name: "ttl and output json",
+			args: []string{"-ttl", "1h", "-output", "json"},
+			want: ssh.SignFlags{
+				TTL:    time.Hour,
+				Output: ssh.OutputJSON,
+			},
+		},
 	}
 
 	for _, tc := range testcases {
@@ -200,7 +226,62 @@ func TestSignFlags(t *testing.T) {
 			} else {
 				assert.Equal(t, tc.want.TTL, got.TTL)
 				assert.Equal(t, tc.want.Burn, got.Burn)
+				assert.Equal(t, cmp.Or(tc.want.Output, ssh.OutputHuman), got.Output)
 			}
+		})
+	}
+}
+
+func TestUpdateFileContentFlags(t *testing.T) {
+	testcases := []struct {
+		name string
+		args []string
+		want ssh.UpdateFileContentFlags
+		err  error
+	}{
+		{
+			name: "no flags",
+			args: []string{},
+		},
+		{
+			name: "extension and output",
+			args: []string{"-ext", "go", "-output", "json"},
+			want: ssh.UpdateFileContentFlags{
+				Extension: "go",
+				Output:    ssh.OutputJSON,
+			},
+		},
+	}
+
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			var got ssh.UpdateFileContentFlags
+			err := got.Parse(io.Discard, tc.args)
+
+			if tc.err != nil {
+				assert.ErrorIs(t, err, tc.err)
+			} else {
+				assert.NoError(t, err)
+				assert.Equal(t, tc.want.Extension, got.Extension)
+				assert.Equal(t, cmp.Or(tc.want.Output, ssh.OutputHuman), got.Output)
+			}
+		})
+	}
+}
+
+func TestOutputFlagRejectsUnknownFormat(t *testing.T) {
+	parsers := map[string]func(args []string) error{
+		"upload": func(args []string) error { return (&ssh.UploadFlags{}).Parse(io.Discard, args) },
+		"update": func(args []string) error { return (&ssh.UpdateFileContentFlags{}).Parse(io.Discard, args) },
+		"sign": func(args []string) error {
+			return (&ssh.SignFlags{}).Parse(io.Discard, append([]string{"-ttl", "1h"}, args...))
+		},
+	}
+
+	for name, parse := range parsers {
+		t.Run(name, func(t *testing.T) {
+			err := parse([]string{"-output", "xml"})
+			assert.ErrorContains(t, err, `invalid value "xml" for flag -output`)
 		})
 	}
 }

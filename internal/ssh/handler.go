@@ -4,9 +4,7 @@ import (
 	"errors"
 	"flag"
 	"io"
-	"sort"
 	"strconv"
-	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -281,7 +279,8 @@ func (h *SessionHandler) RenameFile(sesh *UserSession, file *snips.File) {
 	noti.Messagef("File %q is now named %q.", file.ID, file.Name)
 	noti.Render(sesh)
 
-	h.renderFileURL(sesh, file)
+	printer := &humanPrinter{out: sesh}
+	printer.fileURL(h.fileResult(file, ""))
 }
 
 func (h *SessionHandler) DeleteFile(sesh *UserSession, file *snips.File) {
@@ -345,11 +344,6 @@ func (h *SessionHandler) DeleteFile(sesh *UserSession, file *snips.File) {
 func (h *SessionHandler) SignFile(sesh *UserSession, file *snips.File) {
 	log := logger.From(sesh.Context())
 
-	if !file.Private {
-		sesh.Error(ErrSignPublicFile, "Unable to sign file", "Can only sign private files, %q is not private.", file.ID)
-		return
-	}
-
 	flags := SignFlags{}
 	args := sesh.Command()[1:]
 	if err := flags.Parse(sesh.Stderr(), args); err != nil {
@@ -359,35 +353,27 @@ func (h *SessionHandler) SignFile(sesh *UserSession, file *snips.File) {
 		return
 	}
 
+	printer, err := NewPrinter(flags.Output, sesh, sesh.Stderr())
+	if err != nil {
+		sesh.Error(err, "Error parsing flag", "Error: %q", err.Error())
+		return
+	}
+
+	if !file.Private {
+		sesh.Fail(printer, ErrSignPublicFile, "Unable to sign file", "Can only sign private files, %q is not private.", file.ID)
+		return
+	}
+
 	signedFileURL, expires := file.GetSignedURL(h.Config, flags.TTL, flags.Burn)
 	log.Info("private file signed", "file_id", file.ID, "expires_at", expires)
 
 	metrics.IncrCounter([]string{"file", "sign"}, 1)
 
-	noti := Notification{
-		Color: styles.Colors.Cyan,
-		Title: "Signed URL Generated 📝",
-		WithStyle: func(s *lipgloss.Style) {
-			s.MarginTop(1)
-		},
-	}
-	noti.Messagef("Expires at: %s", styles.C(styles.Colors.Yellow, expires.Format(time.RFC3339)))
-	noti.Render(sesh)
-
-	url := lipgloss.NewStyle().
-		Foreground(styles.Colors.Blue).
-		Underline(true).
-		Hyperlink(signedFileURL.String()).
-		Render(signedFileURL.String())
-
-	noti = Notification{
-		Title:   "URL 🔐",
-		Message: url,
-		WithStyle: func(s *lipgloss.Style) {
-			s.MarginTop(1)
-		},
-	}
-	noti.Render(sesh)
+	h.print(sesh, printer.SignedURL(SignedURLResult{
+		File:   file,
+		SSH:    h.Config.SSHCommandForFile(file.ID),
+		Signed: SignedURL{URL: signedFileURL.String(), ExpiresAt: expires},
+	}))
 }
 
 func (h *SessionHandler) DownloadFile(sesh *UserSession, file *snips.File) {
@@ -426,69 +412,30 @@ func readFile(sesh *UserSession, maxSize uint64) ([]byte, error) {
 	}
 }
 
-func (h *SessionHandler) renderFileResult(sesh *UserSession, file *snips.File, title string) {
-	visibility := styles.C(styles.Colors.White, "public")
-	if file.Private {
-		visibility = styles.C(styles.Colors.Red, "private")
-	}
-
-	attrs := make([]string, 0)
-	kvp := map[string]string{
-		"type":       styles.C(styles.Colors.White, file.Type),
-		"size":       styles.C(styles.Colors.White, humanize.Bytes(file.Size)),
-		"visibility": visibility,
-	}
-	if file.Name != "" {
-		kvp["name"] = styles.C(styles.Colors.White, file.Name)
-	}
-	for k, v := range kvp {
-		key := styles.C(styles.Colors.Muted, k+": ")
-		attrs = append(attrs, key+v)
-	}
-	sort.Strings(attrs)
-
-	noti := Notification{
-		Color: styles.Colors.Green,
+// fileResult collects what an upload or content update shows the user about file.
+func (h *SessionHandler) fileResult(file *snips.File, title string) FileResult {
+	result := FileResult{
 		Title: title,
-		WithStyle: func(s *lipgloss.Style) {
-			s.MarginTop(1)
-		},
+		File:  file,
+		SSH:   h.Config.SSHCommandForFile(file.ID),
 	}
-	noti.Messagef("id: %s\n%s", styles.C(styles.Colors.White, file.ID), strings.Join(attrs, styles.C(styles.Colors.Muted, " • ")))
-	noti.Render(sesh)
 
-	noti = Notification{
-		Title:   "SSH 📠",
-		Message: styles.C(styles.Colors.Blue, h.Config.SSHCommandForFile(file.ID)),
-		WithStyle: func(s *lipgloss.Style) {
-			s.MarginTop(1)
-		},
+	if !file.Private {
+		// prefer the human-readable path when the file is named
+		result.URL = h.Config.HTTPAddressForFile(file.ID)
+		if file.Name != "" {
+			result.URL = h.Config.HTTPAddressForNamedFile(file.ID, file.Name)
+		}
 	}
-	noti.Render(sesh)
+
+	return result
 }
 
-func (h *SessionHandler) renderFileURL(sesh *UserSession, file *snips.File) {
-	// prefer the human-readable path when the file is named
-	addr := h.Config.HTTPAddressForFile(file.ID)
-	if file.Name != "" {
-		addr = h.Config.HTTPAddressForNamedFile(file.ID, file.Name)
+// print logs a failure to write a command's result. The command itself already succeeded.
+func (h *SessionHandler) print(sesh *UserSession, err error) {
+	if err != nil {
+		logger.From(sesh.Context()).Warn("unable to print result", "err", err)
 	}
-	url := lipgloss.NewStyle().
-		Foreground(styles.Colors.Blue).
-		Underline(true).
-		Hyperlink(addr).
-		Render(addr)
-
-	noti := Notification{
-		Title:   "URL 🔗",
-		Message: url,
-	}
-
-	if file.Private {
-		noti.Message = "<none> (requires a signed URL)"
-	}
-
-	noti.Render(sesh)
 }
 
 func (h *SessionHandler) UpdateFileContent(sesh *UserSession, file *snips.File) {
@@ -503,21 +450,27 @@ func (h *SessionHandler) UpdateFileContent(sesh *UserSession, file *snips.File) 
 		return
 	}
 
+	printer, err := NewPrinter(flags.Output, sesh, sesh.Stderr())
+	if err != nil {
+		sesh.Error(err, "Error parsing flag", "Error: %q", err.Error())
+		return
+	}
+
 	content, err := readFile(sesh, h.Config.Limits.FileSize)
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrFileTooLarge):
-			sesh.Error(ErrFileTooLarge, "Unable to update file", "File too large, max size is %s", humanize.Bytes(h.Config.Limits.FileSize))
+			sesh.Fail(printer, ErrFileTooLarge, "Unable to update file", "File too large, max size is %s", humanize.Bytes(h.Config.Limits.FileSize))
 		case errors.Is(err, ErrEmptyContent):
-			sesh.Error(ErrEmptyContent, "Unable to update file", "No content provided. Pipe content to update a file:\n  cat <file> | %s", h.Config.SSHCommandForFile(file.ID+":content"))
+			sesh.Fail(printer, ErrEmptyContent, "Unable to update file", "No content provided. Pipe content to update a file:\n  cat <file> | %s", h.Config.SSHCommandForFile(file.ID+":content"))
 		default:
-			sesh.Error(err, "Unable to read content", "There was an error reading the content: %q", err.Error())
+			sesh.Fail(printer, err, "Unable to read content", "There was an error reading the content: %q", err.Error())
 		}
 		return
 	}
 
 	if err := files.UpdateContent(sesh.Context(), h.DB, h.Config, file, content, flags.Extension); err != nil {
-		sesh.Error(err, "Unable to update file", "There was an error updating the file: %s", err.Error())
+		sesh.Fail(printer, err, "Unable to update file", "There was an error updating the file: %s", err.Error())
 		return
 	}
 
@@ -532,8 +485,7 @@ func (h *SessionHandler) UpdateFileContent(sesh *UserSession, file *snips.File) 
 		"file_type", file.Type,
 	)
 
-	h.renderFileResult(sesh, file, "File Updated 📤")
-	h.renderFileURL(sesh, file)
+	h.print(sesh, printer.FileResult(h.fileResult(file, "File Updated 📤")))
 }
 
 func (h *SessionHandler) Upload(sesh *UserSession) {
@@ -548,11 +500,20 @@ func (h *SessionHandler) Upload(sesh *UserSession) {
 		return
 	}
 
+	printer, err := NewPrinter(flags.Output, sesh, sesh.Stderr())
+	if err != nil {
+		sesh.Error(err, "Error parsing flag", "Error: %q", err.Error())
+		return
+	}
+
 	content, err := readFile(sesh, h.Config.Limits.FileSize)
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrFileTooLarge):
-			sesh.Error(ErrFileTooLarge, "Unable to upload file", "File too large, max size is %s", humanize.Bytes(h.Config.Limits.FileSize))
+			sesh.Fail(printer, ErrFileTooLarge, "Unable to upload file", "File too large, max size is %s", humanize.Bytes(h.Config.Limits.FileSize))
+		case errors.Is(err, ErrEmptyContent) && !IsHumanOutput(flags.Output):
+			// scripts asked for a result, so an empty upload is a failure rather than a notice
+			sesh.Fail(printer, err, "Unable to upload file", "File is empty!")
 		case errors.Is(err, ErrEmptyContent):
 			noti := Notification{
 				Color:   styles.Colors.Yellow,
@@ -564,7 +525,7 @@ func (h *SessionHandler) Upload(sesh *UserSession) {
 			}
 			noti.Render(sesh)
 		default:
-			sesh.Error(err, "Unable to read file", "There was an error reading the file: %q", err.Error())
+			sesh.Fail(printer, err, "Unable to read file", "There was an error reading the file: %q", err.Error())
 		}
 		return
 	}
@@ -573,7 +534,7 @@ func (h *SessionHandler) Upload(sesh *UserSession) {
 	if flags.Name != "" {
 		name, err = snips.NormalizeName(flags.Name)
 		if err != nil {
-			sesh.Error(err, "Unable to create file", "Invalid name %q: %s", flags.Name, err.Error())
+			sesh.Fail(printer, err, "Unable to create file", "Invalid name %q: %s", flags.Name, err.Error())
 			return
 		}
 	}
@@ -589,10 +550,10 @@ func (h *SessionHandler) Upload(sesh *UserSession) {
 
 	if err := h.DB.Files.Create(sesh.Context(), &file, content, h.Config.Limits.FilesPerUser); err != nil {
 		if errors.Is(err, db.ErrNameTaken) {
-			sesh.Error(err, "Unable to create file", "You already have a file named %q.", name)
+			sesh.Fail(printer, err, "Unable to create file", "You already have a file named %q.", name)
 			return
 		}
-		sesh.Error(err, "Unable to create file", "There was an error creating the file: %s", err.Error())
+		sesh.Fail(printer, err, "Unable to create file", "There was an error creating the file: %s", err.Error())
 		return
 	}
 
@@ -609,30 +570,14 @@ func (h *SessionHandler) Upload(sesh *UserSession) {
 		"file_type", file.Type,
 	)
 
-	h.renderFileResult(sesh, &file, "File Uploaded 📤")
+	result := h.fileResult(&file, "File Uploaded 📤")
 
 	if file.Private && flags.TTL.Seconds() > 0 {
 		signedURL, expires := file.GetSignedURL(h.Config, flags.TTL, flags.Burn)
 		log.Info("private file signed", "file_id", file.ID, "expires_at", expires)
 
-		url := lipgloss.NewStyle().
-			Foreground(styles.Colors.Blue).
-			Underline(true).
-			Hyperlink(signedURL.String()).
-			Render(signedURL.String())
-
-		noti := Notification{
-			Title:   "URL 🔗",
-			Message: url,
-		}
-		noti.Render(sesh)
-
-		noti = Notification{
-			Title:   "Expiration ⌛",
-			Message: styles.C(styles.Colors.Yellow, expires.Local().Format(time.UnixDate)),
-		}
-		noti.Render(sesh)
-	} else {
-		h.renderFileURL(sesh, &file)
+		result.Signed = &SignedURL{URL: signedURL.String(), ExpiresAt: expires}
 	}
+
+	h.print(sesh, printer.FileResult(result))
 }

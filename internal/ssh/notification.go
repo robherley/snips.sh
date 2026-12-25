@@ -3,10 +3,9 @@ package ssh
 import (
 	"fmt"
 	"image/color"
+	"io"
 
 	"charm.land/lipgloss/v2"
-	"charm.land/ssh"
-	"charm.land/wish/v2"
 	"github.com/robherley/snips.sh/internal/tui/styles"
 )
 
@@ -25,7 +24,7 @@ func (n *Notification) Messagef(format string, v ...interface{}) {
 	n.Message = fmt.Sprintf(format, v...)
 }
 
-func (n *Notification) Render(sesh ssh.Session) {
+func (n *Notification) Render(w io.Writer) {
 	noti := lipgloss.NewStyle().
 		BorderStyle(lipgloss.ThickBorder()).
 		BorderForeground(n.Color).
@@ -46,5 +45,5 @@ func (n *Notification) Render(sesh ssh.Session) {
 		Render(n.Message)
 
 	notiRender := noti.Render(lipgloss.JoinVertical(lipgloss.Top, titleRender, messageRender))
-	wish.Println(sesh, notiRender)
+	_, _ = fmt.Fprintln(w, notiRender)
 }
